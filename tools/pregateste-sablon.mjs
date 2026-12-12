@@ -1,6 +1,6 @@
 // Pregateste template/macheta.xlsx dintr-o macheta primita de la CAS (foaia BC, randurile 8–128, coloanele E–J):
 //  - golește valorile (celulele cu valoare primesc 0, cele goale raman goale), pastrand stilurile;
-//  - pe randurile-frunza scoate formulele (in machetele reale: H54, H63 = G+I; J50, J63 trimit la coloana K, care nu exista);
+//  - pe randurile-frunza scoate formulele (in machetele reale: H54, H58, H59, H63 = G+I; J50, J63, J115 trimit la coloana K, care nu exista);
 //  - pe randurile de sinteza, o formula care nu urmeaza structura din coloana E se reface din ea (ex. I117 = H117);
 //  - sterge valorile salvate ale formulelor si cere recalcularea la deschidere (fullCalcOnLoad), fara calcChain;
 //  - sterge autorul si ultima modificare din proprietatile fisierului (sablonul e public).

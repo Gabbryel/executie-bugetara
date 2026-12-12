@@ -1,10 +1,10 @@
-import { ROWS } from './rows.js?v=20261014-132809';
-import { parseNum, r3, fmt, fmtLei } from './num.js?v=20261014-132809';
-import { loadTemplate, buildXlsx, readMacheta, readBC39 } from './xlsx.js?v=20261014-132809';
-import * as store from './store.js?v=20261014-132809';
+import { ROWS } from './rows.js?v=20261212-094733';
+import { parseNum, r3, fmt, fmtLei } from './num.js?v=20261212-094733';
+import { loadTemplate, buildXlsx, readMacheta, readBC39 } from './xlsx.js?v=20261212-094733';
+import * as store from './store.js?v=20261212-094733';
 import { KEYS, LUNI, LEAVES, blank, dinGol, aggregate, recompute as calculeaza, dinDinCumulat, lunaDinText, anDinText,
   lunaAnDinEticheta, numeLunaAn, lunaUrmatoare, bazaInceputAn, starePrecedenta, precedentaAsteptata, col7Inconsecvent,
-  faraCumulat as faraCumulatIn, aceleasiFrunze, repartizeazaCol4, curataStare } from './calc.js?v=20261014-132809';
+  faraCumulat as faraCumulatIn, aceleasiFrunze, repartizeazaCol4, curataStare, camAbatere, cumulatScazut, cumulateNegative } from './calc.js?v=20261212-094733';
 
 const byRow = Object.fromEntries(ROWS.map(r=>[r.r, r]));
 const cuvCheie = t => String(t||'').toUpperCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'')
@@ -22,6 +22,7 @@ let state = newState();
 let prev = null;           // {label, leaves, an, luna, totals} — luna 0 = inceput de an (ianuarie porneste de la zero)
 let bc39ref = null;        // {bugetar, angajament, sursa, coloane, luna, an, denumire, detalii}
 let importNote = null;     // {title, det} — inconsecvente gasite in ultima macheta importata
+let erori = [];            // verificarile picate ca eroare la ultimul runChecks; exportul .xlsx cere confirmare cand exista
 let cheieDeschisa = null;  // luna din arhiva (AAAA-LL) din care provine formularul; salvarea peste alta luna existenta intreaba
 
 function newState(){
@@ -297,18 +298,24 @@ function runChecks(vals){
     c2 ? (state.linkEG ? 'Coloanele sunt legate prin opțiune.' : 'Creditele aprobate, cele trimestriale și plățile cumulate coincid.')
       : `col.3 ${fmt(t.e)} · col.5 ${fmt(t.g)} · col.6 ${fmt(t.h)} — diferențele înseamnă credite neconsumate; verifică dacă e intenționat.`, true, 'col. 3 = 5 = 6'));
 
-  // 3. cumulat monoton fata de luna precedenta
+  // 3. cumulat monoton fata de luna precedenta. Un cumulat scade doar printr-o restituire sau o mutare intre randuri,
+  // trecuta cu minus in luna curenta. In delta minusul e tastat explicit in col. 7 / Δ col. 8, deci e avertisment;
+  // in cumulat poate fi o greseala de tastare in col. 6 / 8, deci e eroare.
   if(prev){
-    const bad=[];
-    LEAVES.forEach(r=>{
-      const p=prev.leaves[r]||blank(), c=vals[r]||blank();
-      ['e','g','h','j'].forEach(k=>{ if(c[k] < p[k]-0.0005 && !bad.includes(r)) bad.push(r); });
-    });
+    const bad = cumulatScazut(vals, prev.leaves), lista = bad.slice(0,12).join(', ') + (bad.length>12?'…':'');
+    const scad = `${nr(bad.length)} ${bad.length===1?'scade':'scad'} față de ${prev.label}: ${lista}.`;
     out.push(chk(bad.length===0,'Cumulat monoton față de '+prev.label,
       bad.length===0 ? 'Toate coloanele cumulate sunt ≥ luna precedentă.'
-        : `${nr(bad.length)} ${bad.length===1?'scade':'scad'} față de ${prev.label}: ${bad.slice(0,12).join(', ')}${bad.length>12?'…':''}. Un cumulat nu poate scădea — verifică plățile lunii pe aceste rânduri.`,
-      false, 'cumulat ≥ '+prev.label));
+        : state.mode==='delta'
+          ? `${scad} Ai trecut minus în luna curentă: e corect doar la o restituire sau la o mutare între rânduri — atunci plusul trebuie să apară pe rândul pe care s-a mutat suma.`
+          : `${scad} Un cumulat scade doar printr-o restituire sau o mutare între rânduri, trecută cu minus și în col. 7 a lunii. Altfel verifică cumulatele pe aceste rânduri.`,
+      state.mode==='delta', 'cumulat ≥ '+prev.label));
   }
+
+  // 11. nicio valoare cumulata negativa (r.128, sume recuperate, nu intra — vezi cumulateNegative)
+  const negative = cumulateNegative(vals);
+  if(negative.length) out.push(chk(false,'Cumulat negativ',
+    `${nr(negative.length)} ${negative.length===1?'are':'au'} valori cumulate sub zero: ${negative.slice(0,12).join(', ')}${negative.length>12?'…':''}. Plățile și cheltuielile de la începutul anului nu pot fi negative: în luna curentă s-a scăzut mai mult decât s-a plătit până acum pe rând. Verifică minusurile din col. 7 și Δ col. 8.`));
 
   // 9. in cumulat: col. 7 = col. 6 − col. 6 din luna precedenta (in ianuarie, fata de zero).
   // Verificat pe machetele reale iunie → iulie → august: se potriveste exact pe toate randurile.
@@ -319,7 +326,7 @@ function runChecks(vals){
       bad.length===0 ? `Pe toate rândurile col. 7 = col. 6 − col. 6 din ${fata}.`
         : `${nr(bad.length)}: col. 7 nu este col. 6 minus ${fata}: ` +
           bad.slice(0,8).map(r=>{ const p = prev ? (prev.leaves[r]||blank()).h : 0; return `r.${r} (col. 6 − ${fata} = ${fmt(r3(vals[r].h - p))}, col. 7 = ${fmt(vals[r].i)})`; }).join(', ') +
-          (bad.length>8?'…':'') + '. Corectează col. 7 sau col. 6 pe aceste rânduri.',
+          (bad.length>8?'…':'') + '. Corectează col. 7 sau col. 6 pe aceste rânduri. Dacă ai mutat sume între rânduri, mutarea se trece și în col. 7: minus pe rândul de pe care pleacă, plus pe cel pe care ajunge.',
       false, 'col. 7 = Δ col. 6'));
   }
 
@@ -353,6 +360,14 @@ function runChecks(vals){
         : `${nr(neg.length)} ${neg.length===1?'are':'au'} cheltuieli efective (col. 8) sub plăți (col. 6): ${neg.slice(0,12).join(', ')}${neg.length>12?'…':''}. De regulă col. 8 ≥ col. 6 — verifică dacă e corect.`) + reper, true));
   }
 
+  // 10. CAM (r.39) = 2,25% din salariile lunii (r.13), pe col. 7. Avertisment: r.13 poate contine si sume fara CAM.
+  // Verificat pe machetele reale: se potriveste la leu in fiecare luna, cu exceptia august 2026.
+  const cam = camAbatere(vals);
+  if(cam) out.push(chk(cam.ok, 'CAM = 2,25% din salariile lunii',
+    cam.ok ? `R.39 col. 7 = ${fmtLei(cam.cam)} lei, adică 2,25% din salariile lunii (r.13, ${fmtLei(cam.salarii)} lei).`
+      : `R.39 col. 7 este ${fmtLei(cam.cam)} lei, dar 2,25% din salariile lunii (r.13, ${fmtLei(cam.salarii)} lei) înseamnă ${fmtLei(cam.asteptat)} lei: diferență ${cam.dif>0?'+':'−'}${fmtLei(Math.abs(cam.dif))} lei. Verifică CAM-ul din statul de plată sau dacă pe r.13 sunt sume fără CAM.`,
+    true, 'CAM 2,25%'));
+
   // 6. integritatea sablonului
   if(TPL) out.push(chk(TPL.check.ok,'Integritatea șablonului (formula I117)',
     TPL.check.ok ? 'I117 are formulă proprie (=+I119+I118), nu copiază cumulatul.' : 'Șablon defect: '+TPL.check.reason, false, 'șablon'));
@@ -371,7 +386,8 @@ function runChecks(vals){
   const trecute = out.filter(c=>c.cls==='ok' && c.scurt).map(c=>c.scurt);
   $('#checks').innerHTML = out.filter(c=>!(c.cls==='ok' && c.scurt)).map(chkHtml).join('') +
     (trecute.length ? chkHtml({ cls:'ok', ic:'✓', title:'Trec fără observații', det:trecute.join(' · ') }) : '');
-  const errs = out.filter(c=>c.cls==='err').length;
+  erori = out.filter(c=>c.cls==='err');
+  const errs = erori.length;
   const g = guidance(vals, out);
   const gd = $('#guide');
   gd.className = 'guide noprint '+g.cls;   // noprint trebuie pastrat: linia nu apare in PDF
@@ -545,6 +561,12 @@ function verificaConsecventa(m){
 async function exportXlsx(){
   if(!TPL) return toast('Șablonul nu este încărcat.', true);
   const vals = recompute();
+  // macheta cu erori nu pleaca din greseala: exportul cere confirmare (avertismentele nu opresc)
+  if(erori.length){
+    const r = await intreaba(`Macheta are ${erori.length===1 ? 'o eroare' : erori.length+' erori'}: ${erori.map(c=>c.title).join('; ')}. O machetă cu erori nu trebuie trimisă.`, [
+      { id:'inapoi', text:'Înapoi la verificări', pri:true }, { id:'export', text:'Exportă oricum' }]);
+    if(r!=='export'){ setSide(true); return; }
+  }
   const all = {}; ROWS.forEach(r=>{ all[r.r] = vals[r.r]; });
   const luna = LUNI[state.meta.luna-1].toUpperCase();
   const blob = await buildXlsx(TPL.buf, all, { unitate:state.meta.unitate, titluLuna:`luna ${luna} ${state.meta.an}` });

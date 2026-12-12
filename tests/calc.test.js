@@ -2,7 +2,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { LEAVES, blank, dinGol, aggregate, recompute, dinDinCumulat, lunaAnDinEticheta, lunaDinText, starePrecedenta,
-  lunaUrmatoare, bazaInceputAn, col7Inconsecvent, repartizeazaCol4, curataStare, aceleasiFrunze, faraCumulat } from '../assets/calc.js';
+  lunaUrmatoare, bazaInceputAn, col7Inconsecvent, repartizeazaCol4, curataStare, aceleasiFrunze, faraCumulat,
+  camAbatere, cumulatScazut, cumulateNegative } from '../assets/calc.js';
 
 const stareGoala = (mode='cumulat') => {
   const leaves = {}, din = {};
@@ -103,6 +104,43 @@ test('col. 7 = col. 6 − col. 6 din luna precedenta (si fata de zero in ianuari
   assert.deepEqual(col7Inconsecvent(s.leaves, p.leaves), [15]);
   s.leaves[15].i = 2; assert.deepEqual(col7Inconsecvent(s.leaves, p.leaves), []);
   assert.deepEqual(col7Inconsecvent(s.leaves, null), [14, 15], 'fara luna precedenta (ianuarie) col. 7 = col. 6');
+});
+
+test('CAM: r.39 col. 7 = 2,25% din r.13 col. 7, la leu, cu toleranta de rotunjire', ()=>{
+  const s = stareGoala();
+  assert.equal(camAbatere(aggregate(s.leaves)), null, 'fara salarii si fara CAM nu e nimic de verificat');
+  s.leaves[14].i = 40; s.leaves[15].i = 40;                       // r.13 = 80 mii lei → CAM 1.800 lei
+  s.leaves[39].i = 1.8;
+  assert.deepEqual(camAbatere(aggregate(s.leaves)), { salarii:80000, cam:1800, asteptat:1800, dif:0, ok:true });
+  s.leaves[39].i = 1.803;
+  assert.equal(camAbatere(aggregate(s.leaves)).ok, true, 'rotunjirea pe salariati intra in toleranta');
+  s.leaves[39].i = 1.5;
+  const c = camAbatere(aggregate(s.leaves));
+  assert.equal(c.ok, false); assert.equal(c.dif, -300);
+  s.leaves[14].i = 0; s.leaves[15].i = 0;
+  assert.equal(camAbatere(aggregate(s.leaves)).ok, false, 'CAM fara salarii in luna');
+});
+
+test('mutare intre randuri in delta: cumulatul scade doar pe randul cu minus, totalul ramane', ()=>{
+  const prevLeaves = {}; LEAVES.forEach(r=>{ prevLeaves[r] = { e:10, f:10, g:10, h:10, i:2, j:10 }; });
+  const s = stareGoala(); s.mode = 'delta';
+  s.din[116].i = -3; s.din[113].i = 3;                            // 3 mii lei mutati de pe 116 pe 113
+  const v = recompute(s, { leaves: prevLeaves });
+  assert.deepEqual(cumulatScazut(v, prevLeaves), [116]);
+  assert.equal(v[116].h, 7); assert.equal(v[113].h, 13);
+  assert.equal(v[111].h, 50, 'r.111 (Alte cheltuieli) nu se schimba');
+  assert.deepEqual(col7Inconsecvent(v, prevLeaves), [], 'mutarea trecuta in col. 7 tine col. 7 = Δ col. 6');
+  assert.deepEqual(cumulateNegative(v), []);
+  s.din[116].i = -12;                                             // mai mult decat s-a platit pe rand de la inceputul anului
+  assert.deepEqual(cumulateNegative(recompute(s, { leaves: prevLeaves })), [116]);
+});
+
+test('cumulate negative: r.128 (sume recuperate) nu intra in verificare', ()=>{
+  const s = stareGoala();
+  s.leaves[128].h = -1; s.leaves[128].e = -1;
+  assert.deepEqual(cumulateNegative(s.leaves), []);
+  s.leaves[52].j = -0.001;
+  assert.deepEqual(cumulateNegative(s.leaves), [52]);
 });
 
 test('repartizarea col. 4 atinge exact tinta, rotunjind in sus randurile mari', ()=>{

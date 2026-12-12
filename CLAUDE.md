@@ -24,7 +24,12 @@ Corelații verificate pe două luni reale (aprilie și iulie 2026):
 - `BC39 Bugetar (lei) = rând 8 col. 3 × 1000`; `BC39 Angajament (lei) = rând 8 col. 4 × 1000`. Exact, fără rotunjiri.
 - Rândul 8 col. 3 = col. 5 = col. 6 (creditele se consumă integral).
 - Col. 8 − col. 6 = facturi înregistrate și neplătite; decalajul e stabil de la o lună la alta.
-- Col. 7 = col. 6 − col. 6 din luna precedentă, exact, pe toate rândurile (iunie → iulie → august 2026).
+- Col. 7 = col. 6 − col. 6 din luna precedentă, exact, pe toate rândurile (iunie → iulie → august 2026, septembrie →
+  octombrie 2026; în ianuarie față de zero). Excepție cunoscută: septembrie 2026, r.52, 113, 114, 116 — totalul se
+  potrivește, dar plata lunii e pe alte rânduri decât creșterea cumulatului (`tests/reale.test.js`, `COL7_CUNOSCUTE`).
+- CAM (r.39) = 2,25% din salariile brute în bani (r.13), la leu, pe col. 7, în toate lunile verificate, cu excepția
+  august 2026. Verificarea se face pe lună, nu pe cumulat: o abatere trece în col. 6 și s-ar semnala în fiecare lună
+  de după. Rândul 38 („Contribuții") e static în machetă și egal cu r.39.
 - Col. 4 poate fi **și sub, și peste** col. 3 — nu presupune un semn fix. Pe rânduri, contabilul o **reface
   lunar din col. 3**, cu 3–4 rânduri rotunjite în sus la mii întregi și unul care primește restul (verificat
   iunie/iulie 2026); rotunjirile nu se moștenesc de la o lună la alta. „repartizează" din rândul-țintă face la fel
@@ -41,9 +46,29 @@ Corelații verificate pe două luni reale (aprilie și iulie 2026):
 - Macheta de aprilie 2026 are o inconsecvență în fișierul sursă: r.32 col. 4 diferă de suma copiilor, iar BC39
   urmează totalul scris în fișier (r.8), nu suma rândurilor. Aplicația agregă de jos în sus, deci afișează alt
   total și semnalează diferența — corect, nu e o eroare a ei (`tests/reale.test.js` o tratează ca excepție cunoscută).
+  Macheta de mai 2026 are aceeași inconsecvență, tot pe r.32 col. 4.
 - În documentele publice (acest fișier, README, commit-uri) nu se scriu sume reale — doar reguli.
 
 Detalii complete: `README.md`.
+
+## Ce cere macheta — regulile, într-un singur loc
+
+Fiecare regulă e fie respectată prin construcție (nu poate fi încălcată în aplicație), fie verificată în `runChecks`
+(numărul verificării). O regulă nouă intră aici și într-unul din cele două locuri — niciodată doar în documentație.
+
+| # | Regula | Cum o ține aplicația |
+|---|---|---|
+| R1 | Valori în mii lei cu 3 zecimale (la leu). | `parseNum` + `r3`; comparațiile în lei întregi |
+| R2 | Se completează doar rândurile-frunză; rândurile de sinteză = suma copiilor după arborele din col. E a formularului CAS (r.38 = r.39). | construcție: `aggregate`, `ROWS` |
+| R3 | Col. 3 = col. 5 = col. 6 pe fiecare rând (creditele se consumă integral). | construcție: `linkEG`; verificarea 2 |
+| R4 | Col. 4: totalul r.8 = Angajament din BC39; pe rânduri = col. 3 cu câteva rotunjiri în sus; col. 6 ≤ col. 4. | „repartizează"; verificările 1, 4 |
+| R5 | Col. 6 = col. 6 din luna exact dinainte + col. 7; în ianuarie de la zero. | construcție în delta; verificările 8, 9 |
+| R6 | Col. 7 = plățile nete ale lunii, pe rândul pe care s-au făcut. O mutare între rânduri sau o restituire se trece **în col. 7** (minus pe rândul de pe care pleacă, plus pe cel pe care ajunge), niciodată doar în cumulat — altfel col. 6 și col. 7 se despart (septembrie 2026). | construcție în delta; verificarea 9 în cumulat; verificarea 3 avertizează la minus tastat |
+| R7 | Cumulatele nu scad de la o lună la alta decât printr-un minus trecut în luna curentă și nu sunt negative (r.128, sume recuperate, exceptat: semnul lui nu e stabilit). | verificările 3 (eroare în cumulat, avertisment în delta) și 11 |
+| R8 | Col. 8 = cheltuieli efective cumulate; de regulă ≥ col. 6 (diferența = facturi înregistrate și neplătite). | Δ col. 8 urmează col. 7; verificarea 5 |
+| R9 | CAM (r.39) pe lună = 2,25% din salariile brute în bani ale lunii (r.13), la leu. | verificarea 10 (avertisment). Nu se completează automat: suma vine din plata efectivă |
+| R10 | Antet: unitatea (A1), luna și anul (B4); fișierul are totalurile salvate lângă formule și nicio formulă pe rândurile-frunză. | `buildXlsx`; `pregatesteSablon` |
+| R11 | O machetă cu erori nu pleacă din greșeală. | exportul .xlsx cere confirmare când există erori (avertismentele nu opresc) |
 
 ## Arhitectura
 
@@ -79,8 +104,9 @@ descrescător. Rândul 38 („Contribuții, din care:") e static în șablon, da
    `node tools/pregateste-sablon.mjs "<macheta CAS>.xlsx" template/macheta.xlsx` (golește valorile, scoate
    formulele de pe rândurile-frunză, reface formulele de sinteză abătute de la coloana E, ex. I117), apoi
    `node tools/genereaza-rows.mjs` (și `--scrie` dacă s-a schimbat structura) și `npm test`.
-   Șablonul actual = formularul CAS gol din decembrie 2025 trecut prin unealtă (are 0 abateri; cele trei
-   corectate — I117, H54/H63, J50/J63 — au apărut în machetele contabilului din 2026). Unealta scoate și autorul
+   Șablonul actual = formularul CAS gol din decembrie 2025 trecut prin unealtă (are 0 abateri). Machetele completate
+   de contabil au abateri încă din decembrie 2025: formule pe rânduri-frunză (H54, H58, H59, H63 = G + I; J50, J63,
+   J115 trimit la coloana K), iar din 2026 și I117 = H117. Unealta scoate și autorul
    din `docProps/core.xml`: șablonul e public, iar fiecare export îl moștenea.
 3. **Modul delta depinde de luna precedentă.** Ciorna, arhiva, „Export JSON" și GitHub salvează și `prev`
    (cu `an`, `luna`); `restore` golește luna precedentă încărcată înainte și ia doar ce e în fișier. La restaurare
@@ -148,27 +174,36 @@ python3 -m http.server 8899            # serverul static; modulele ES nu merg di
 (inclusiv comutarea dus-întors), luna precedentă și ianuarie, col. 7, repartizarea col. 4, export → import cu
 formulele neatinse și totalurile scrise, citirea BC39 (antet mutat, sume ca text), idempotența pregătirii
 șablonului. Cu `MACHETE_DIR` (fișiere „Macheta Executie spital <LUNA> <AN>.xlsx" și „BC39-<luna>.xlsx"):
-agregarea = totalul din fișier, col. 7 = Δ col. 6 pe luni consecutive, BC39 = r.8 × 1000, export dus-întors,
-șablonul = macheta din iulie pregătită.
+agregarea = totalul din fișier, col. 7 = Δ col. 6 pe luni consecutive (ianuarie față de zero; toate perechile, nu
+doar până la prima abatere), CAM pe lună = 2,25% din salarii, BC39 = r.8 × 1000, export dus-întors,
+șablonul = macheta din iulie pregătită. Abaterile cunoscute din fișierele sursă sunt excepții pe lună și rând
+(`CUNOSCUTE`, `COL7_CUNOSCUTE`, `CAM_CUNOSCUT`), ca o abatere nouă să pice testul.
 
 Testul de interfață cu Playwright e opțional (`npm i -D playwright`, apoi `npm run smoke`); acceptă
 `MACHETA_CUR`, `MACHETA_PREV` (luna dinainte!) și `BC39` ca fișiere reale.
 
 ## Lista de control (implementată în `runChecks`)
 
-1. corelația BC39 · 2. r.8 col.3 = col.5 = col.6 · 3. cumulat monoton față de luna precedentă ·
+1. corelația BC39 · 2. r.8 col.3 = col.5 = col.6 · 3. cumulat monoton față de luna precedentă (`cumulatScazut`;
+eroare în cumulat, avertisment în delta, unde scăderea vine dintr-un minus tastat — restituire sau mutare între rânduri) ·
 4. col.6 ≤ col.4 pe fiecare rând · 5. col.8 ≥ col.6, cu decalajul accrual–cash ·
 6. integritatea șablonului (`I117` = `=+I119+I118`, nu `=H117`) · 7. formatul BC39 ·
 8. luna precedentă = luna dinainte (`starePrecedenta`; în ianuarie „început de an"), prima în listă pentru că
 o bază greșită strică toate cumulatele; are acțiunea „Pornește de la zero" (`act:'zero'`) ·
-9. în cumulat, col. 7 = col. 6 − col. 6 din luna precedentă (`col7Inconsecvent`; în ianuarie față de zero).
+9. în cumulat, col. 7 = col. 6 − col. 6 din luna precedentă (`col7Inconsecvent`; în ianuarie față de zero) ·
+10. CAM pe lună (r.39 col. 7) = 2,25% din r.13 col. 7 (`camAbatere`, în lei, toleranță `TOLERANTA_CAM_LEI`) ·
+11. niciun cumulat negativ (`cumulateNegative`; r.128 exceptat), eroare.
+
+Verificările picate ca eroare rămân în `erori`; `exportXlsx` cere confirmare cât timp există („Înapoi la verificări" /
+„Exportă oricum"). Avertismentele nu opresc exportul.
 
 Când adaugi o verificare: `chk(ok, titlu, detaliu, warnIfFail, scurt)`; `ok === null` = informativ; un câmp `act`
 pune în linia de ghidare un buton (cheile din `ACTIUNI`). Cu `scurt`,
 verificarea trecută nu apare ca element propriu, ci în linia „Trec fără observații" (2, 3, 4, 6, 7 sunt tautologice
 în situația obișnuită: coloane legate, delta, șablon corect). Verificarea 5 e informativă când nicio Δ nu e
-tastată (col. 8 urmează col. 7) și listează rândurile cu facturi neplătite din luna precedentă. Verificările 4 și 5 sunt
-avertismente, nu erori: machetele reale le-au încălcat pe rânduri (aprilie 2026, r.52 și r.53/r.79).
+tastată (col. 8 urmează col. 7) și listează rândurile cu facturi neplătite din luna precedentă. Verificările 4, 5 și 10
+sunt avertismente, nu erori: machetele reale le-au încălcat pe rânduri (aprilie 2026, r.52 și r.53/r.79; CAM în
+august 2026), iar r.13 poate conține și sume fără CAM.
 
 ## Layout și ghidare
 

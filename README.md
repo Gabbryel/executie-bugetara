@@ -12,18 +12,22 @@ Rulează integral în browser. Se publică pe GitHub Pages.
 - **Lista de control** rulează la fiecare tastă:
   1. corelația cu fișa BC39 (r.8 col.3 × 1000 = Bugetar, col.4 × 1000 = Angajament);
   2. r.8: col.3 = col.5 = col.6;
-  3. cumulat monoton față de luna precedentă;
+  3. cumulat monoton față de luna precedentă (eroare în modul cumulat; în delta avertisment, pentru că scăderea vine dintr-un minus tastat în luna curentă — restituire sau mutare între rânduri);
   4. plăți cumulate ≤ credite de angajament (col.6 ≤ col.4);
   5. cheltuieli efective ≥ plăți (col.8 ≥ col.6), cu decalajul accrual–cash;
   6. integritatea șablonului (formula `I117`);
   7. formatul fișei BC39 (numărul coloanelor de valori diferă între luni);
   8. luna precedentă este chiar luna dinainte; în ianuarie cumulatele pornesc de la zero („Pornește de la zero");
-  9. în modul cumulat, col. 7 = col. 6 − col. 6 din luna precedentă, pe fiecare rând.
+  9. în modul cumulat, col. 7 = col. 6 − col. 6 din luna precedentă, pe fiecare rând;
+  10. CAM pe lună (r.39, col. 7) = 2,25% din salariile brute în bani ale lunii (r.13, col. 7), la leu, cu o toleranță de 5 lei pentru rotunjirea pe salariați;
+  11. niciun cumulat negativ (r.128, sume recuperate, nu intră în verificare).
+
+  Cât timp există erori, „Export .xlsx" cere confirmare („Înapoi la verificări" / „Exportă oricum"); avertismentele nu opresc exportul.
 
   În panoul „Verificări" apar ca elemente proprii doar corelația BC39, verificarea col. 8 și cele picate;
-  verificările trecute care nu spun nimic nou (coloane legate, cumulat în delta, șablon, format BC39) se strâng
-  într-o singură linie „Trec fără observații". Verificările 4 și 5 sunt avertismente, nu erori: machetele reale
-  le-au încălcat pe câte un rând. Când nicio Δ nu e tastată, verificarea 5 e informativă: spune că col. 8 urmează col. 7 și pe ce rânduri luna precedentă avea facturi neplătite.
+  verificările trecute care nu spun nimic nou (coloane legate, cumulat în delta, șablon, format BC39, CAM) se strâng
+  într-o singură linie „Trec fără observații". Verificările 4, 5 și 10 sunt avertismente, nu erori: machetele reale
+  le-au încălcat pe câte un rând (verificarea 10: r.13 poate conține și sume fără CAM). Când nicio Δ nu e tastată, verificarea 5 e informativă: spune că col. 8 urmează col. 7 și pe ce rânduri luna precedentă avea facturi neplătite.
 - **Export `.xlsx` identic cu macheta CAS.** Aplicația nu generează un fișier nou: deschide șablonul original, scrie doar valorile și lasă neatinse formatarea, formulele, înălțimile de rând și setările de tipărire. Lângă fiecare formulă scrie și totalul calculat, ca previzualizările (Quick Look, e-mail) să arate cifrele; Excel le recalculează oricum la deschidere.
 - **Col. 4 dintr-un clic**: „repartizează" în rândul-țintă BC39 rotunjește în sus la mii întregi câteva rânduri din col. 4, ca la contabil, până la ținta din fișă.
 - **Lipire din Excel**: mai multe celule copiate se așază pe rândurile machetei, de la celula selectată în jos.
@@ -31,6 +35,18 @@ Rulează integral în browser. Se publică pe GitHub Pages.
 - **Salvarea lunii** dintr-un singur buton („Salvează luna" sau Ctrl/Cmd+S): luna intră în arhiva din browser și, dacă ai configurat depozitul, și în GitHub. Din „Luni salvate…" redeschizi oricare lună, o modifici și o salvezi din nou; poți folosi o lună salvată ca lună precedentă sau o poți exporta ca JSON.
 - **Folder de salvare pe disc, fără token**: în Chrome sau Edge alegi o dată un folder (meniul ⋯ → „Folder de salvare…"), iar „Salvează luna" scrie acolo `AAAA-LL.json`; „Export .xlsx" pune în același folder și macheta `Macheta Executie spital <LUNA> <AN>.xlsx`. PDF-ul îl salvezi din fereastra de tipărire („Salvează ca PDF"): numele fișierului e propus de aplicație, folderul îl alegi tu prima dată, iar browserul îl ține minte. Dacă folderul e sincronizat cu OneDrive, Google Drive sau Dropbox, ai backup și acces de pe alt calculator fără nicio configurare.
 - **Persistență**: ciornă automată în browser, export/import JSON, „Descarcă toate lunile" / „Importă lunile din fișier…" și, opțional, un depozit GitHub ca bază de date. Aplicația întreabă înainte să înlocuiască un formular cu modificări nesalvate sau să suprascrie altă lună salvată.
+
+## Cum se completează corect
+
+1. Încarcă luna precedentă (în ianuarie: „Pornește de la zero") și lucrează în modul „delta".
+2. Trece în col. 7 plățile lunii, fiecare pe rândul pe care s-a plătit. Cumulatele se calculează singure.
+3. O mutare între rânduri sau o restituire se trece tot în col. 7: minus pe rândul de pe care pleacă suma, plus pe cel pe care ajunge. Nu corecta doar cumulatul (col. 6): coloana lunii ar rămâne pe repartizarea veche.
+4. În coloana Δ trece cheltuiala lunii doar pe rândurile cu facturi înregistrate și neplătite (sau plătite din lunile trecute).
+5. Ia CAM-ul (r.39) din plata efectivă; verificarea 10 îl compară cu 2,25% din salariile lunii.
+6. Importă fișa BC39 și apasă „repartizează" pentru col. 4.
+7. Exportă când lista de control nu are erori.
+
+Regulile complete, cu felul în care le respectă aplicația: `CLAUDE.md`, „Ce cere macheta".
 
 ## Baza de date în GitHub
 
@@ -99,12 +115,13 @@ template/macheta.xlsx    formularul CAS original (decembrie 2025), cu valorile g
 deschidere), autorul scos din proprietățile fișierului. Numerele au formatul formularului, `#,##0.000` (3 zecimale, cu
 separator de mii), ca pe ecranul aplicației și în PDF.
 
-Formularul original e corect. Machetele completate în 2026 au adus trei abateri, pe care unealta le corectează dacă
-apar într-un fișier nou:
+Formularul original e corect. Machetele completate de contabil au abateri — unele încă din decembrie 2025 —, pe care
+unealta le corectează dacă apar într-un fișier nou:
 
-- `I117` avea `=H117` (coloana „Luna curentă" copia cumulatul) — forma corectă este `=+I119+I118`;
-- `J50`, `J63` trimiteau la coloana `K`, care nu există în machetă — devin celule de valoare;
-- `H54`, `H63` aveau formule acolo unde toate celelalte rânduri au valori statice — devin celule de valoare.
+- `I117` avea `=H117` (coloana „Luna curentă" copia cumulatul) — forma corectă este `=+I119+I118` (din 2026);
+- `J50`, `J63`, `J115` trimiteau la coloana `K`, care nu există în machetă — devin celule de valoare;
+- `H54`, `H58`, `H59`, `H63` aveau formule acolo unde toate celelalte rânduri au valori statice — devin celule de valoare;
+- o valoare scrisă static pe un rând de sinteză (ex. r.32 col. 4 în aprilie și mai 2026) se golește — rândul se calculează din copii.
 
 **Când CAS trimite o machetă nouă**:
 
@@ -115,11 +132,12 @@ node tools/genereaza-rows.mjs --scrie    # doar dacă s-a schimbat: rescrie asse
 npm test
 ```
 
-Pregătirea aplicată pe formularul CAS din decembrie 2025 produce exact șablonul din depozit; aplicată pe macheta completată din iulie 2026, găsește cele trei abateri de mai sus și produce aceleași formule.
+Pregătirea aplicată pe formularul CAS din decembrie 2025 produce exact șablonul din depozit; aplicată pe macheta completată din iulie 2026, găsește `I117`, `H54`/`H63` și `J50`/`J63` și produce aceleași formule.
 
 ## Teste
 
 `npm test` (Node 22+, fără instalare). Cu machetele reale, ținute în afara depozitului: `MACHETE_DIR=<folder> npm test`.
+Abaterile cunoscute din fișierele sursă sunt trecute ca excepții în `tests/reale.test.js`, pe lună și rând, ca o abatere nouă să pice testul.
 
 ## Limite
 

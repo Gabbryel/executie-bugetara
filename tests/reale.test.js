@@ -8,15 +8,22 @@ import fs from 'fs';
 import path from 'path';
 import '../tools/jszip-node.mjs';
 import { buildXlsx, readMacheta, readBC39 } from '../assets/xlsx.js';
-import { LUNI, LEAVES, KEYS, aggregate, col7Inconsecvent } from '../assets/calc.js';
+import { LUNI, LEAVES, KEYS, aggregate, col7Inconsecvent, camAbatere, cumulatScazut, cumulateNegative } from '../assets/calc.js';
 import { ROWS } from '../assets/rows.js';
 import { pregatesteSablon } from '../tools/pregateste-sablon.mjs';
 
 const DIR = process.env.MACHETE_DIR;
 const sari = !DIR && 'MACHETE_DIR nesetat';
 const ab = b => b.buffer.slice(b.byteOffset, b.byteOffset + b.byteLength);
-// Inconsecvente cunoscute in fisierele sursa (CLAUDE.md): aprilie 2026, r.32 col. 4 ≠ suma copiilor
-const CUNOSCUTE = { '2026-04': ['f'] };
+// Inconsecvente cunoscute in fisierele sursa (CLAUDE.md):
+// r.8 ≠ suma randurilor — aprilie si mai 2026, r.32 col. 4 scris static, diferit de suma copiilor
+const CUNOSCUTE = { '2026-04': ['f'], '2026-05': ['f'] };
+// col. 7 ≠ Δ col. 6 — septembrie 2026: totalul se potriveste, dar plata lunii e pe alte randuri decat cresterea cumulatului
+const COL7_CUNOSCUTE = { '2026-09': [52, 113, 114, 116] };
+// CAM pe luna ≠ 2,25% din salariile lunii — august 2026
+const CAM_CUNOSCUT = ['2026-08'];
+// cumulat care scade fata de luna precedenta — iunie 2026, r.51 col. 8 (cheltuieli efective) mai mica decat in mai
+const SCADERI_CUNOSCUTE = { '2026-06': [51] };
 
 async function machete(){
   const out = [];
@@ -38,14 +45,41 @@ test('agregarea aplicatiei = totalul din fisier (r.8)', { skip:sari }, async ()=
   }
 });
 
-test('col. 7 = col. 6 − col. 6 din luna precedenta, pe luni consecutive', { skip:sari }, async ()=>{
-  const lista = await machete();
-  for(let i=1; i<lista.length; i++){
-    const a = lista[i-1], b = lista[i];
-    const consecutive = (b.an*12 + b.luna) - (a.an*12 + a.luna) === 1;
-    if(!consecutive) continue;
-    assert.deepEqual(col7Inconsecvent(b.m.values, a.m.values), [], `${a.cheie} → ${b.cheie}`);
+test('col. 7 = col. 6 − col. 6 din luna precedenta (in ianuarie, fata de zero)', { skip:sari }, async ()=>{
+  // toate perechile, nu doar pana la prima abatere: altfel o pereche gresita le ascunde pe cele de dupa ea
+  const lista = await machete(), abateri = {};
+  for(const b of lista){
+    let baza;
+    if(b.luna===1) baza = {};    // ianuarie porneste de la zero, nu de la decembrie anul trecut
+    else {
+      const a = lista.find(a=>a.an===b.an && a.luna===b.luna-1); if(!a) continue;
+      baza = a.m.values;
+    }
+    const bad = col7Inconsecvent(b.m.values, baza);
+    if(JSON.stringify(bad) !== JSON.stringify(COL7_CUNOSCUTE[b.cheie] || [])) abateri[b.cheie] = bad;
   }
+  assert.deepEqual(abateri, {});
+});
+
+test('cumulatele nu scad fata de luna precedenta si nu sunt negative', { skip:sari }, async ()=>{
+  const lista = await machete(), abateri = {};
+  for(const b of lista){
+    const neg = cumulateNegative(b.m.values);
+    if(neg.length) abateri[b.cheie+' negative'] = neg;
+    const a = lista.find(a=>a.an===b.an && a.luna===b.luna-1); if(!a) continue;
+    const bad = cumulatScazut(b.m.values, a.m.values);
+    if(JSON.stringify(bad) !== JSON.stringify(SCADERI_CUNOSCUTE[b.cheie] || [])) abateri[b.cheie] = bad;
+  }
+  assert.deepEqual(abateri, {});
+});
+
+test('CAM pe luna (r.39 col. 7) = 2,25% din salariile lunii (r.13 col. 7)', { skip:sari }, async ()=>{
+  const abateri = [];
+  for(const x of await machete()){
+    const c = camAbatere(aggregate(x.m.values)), abate = !!c && !c.ok;
+    if(abate !== CAM_CUNOSCUT.includes(x.cheie)) abateri.push(`${x.cheie}: ${abate ? 'diferenta ' + c.dif + ' lei' : 'trece, dar e trecuta ca exceptie'}`);
+  }
+  assert.deepEqual(abateri, []);
 });
 
 test('BC39 = r.8 col. 3 si col. 4 × 1000', { skip:sari }, async ()=>{

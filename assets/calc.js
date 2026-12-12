@@ -1,7 +1,7 @@
 // Calculul machetei, fara DOM: agregare, modul delta, luna precedenta, repartizarea col. 4.
 // Testat in tests/calc.test.js; app.js il foloseste pentru tabel si verificari.
-import { ROWS } from './rows.js?v=20261014-132809';
-import { r3, parseNum } from './num.js?v=20261014-132809';
+import { ROWS } from './rows.js?v=20261212-094733';
+import { r3, parseNum } from './num.js?v=20261212-094733';
 
 export const KEYS = ['e','f','g','h','i','j'];
 export const LUNI = ['ianuarie','februarie','martie','aprilie','mai','iunie','iulie','august','septembrie','octombrie','noiembrie','decembrie'];
@@ -113,6 +113,34 @@ export function col7Inconsecvent(leaves, prevLeaves){
     const c = leaves[r]||blank(), p = (prevLeaves && prevLeaves[r]) || blank();
     return lei(c.h) - lei(p.h) !== lei(c.i);
   });
+}
+/**
+ * CAM (r.39) = 2,25% din salariile brute in bani (r.13), pe luna (col. 7), in lei.
+ * Pe col. 7, nu pe cumulat: o abatere dintr-o luna trece in col. 6 si s-ar semnala in fiecare luna de dupa.
+ * Toleranta acopera rotunjirea la leu facuta pe fiecare salariat. null cand nu sunt nici salarii, nici CAM.
+ */
+export const COTA_CAM = 0.0225;
+export const TOLERANTA_CAM_LEI = 5;
+export function camAbatere(vals){
+  const salarii = lei((vals[13]||{}).i), cam = lei((vals[39]||{}).i);
+  if(salarii===0 && cam===0) return null;
+  const asteptat = Math.round(salarii*COTA_CAM), dif = cam - asteptat;
+  return { salarii, cam, asteptat, dif, ok: Math.abs(dif) <= TOLERANTA_CAM_LEI };
+}
+/** Randurile pe care un cumulat (col. 3, 5, 6 sau 8) scade fata de luna precedenta. */
+export function cumulatScazut(leaves, prevLeaves){
+  return LEAVES.filter(r=>{
+    const c = leaves[r]||blank(), p = (prevLeaves && prevLeaves[r]) || blank();
+    return ['e','g','h','j'].some(k=>lei(c[k]) < lei(p[k]));
+  });
+}
+/**
+ * Randurile cu valori cumulate negative (col. 3–6 sau 8). Platile si cheltuielile de la inceputul anului nu pot fi sub zero.
+ * R.128 (plati din anii precedenti recuperate) nu intra: semnul lui nu e stabilit — a fost 0 in toate machetele primite.
+ */
+export const RAND_RECUPERARI = 128;
+export function cumulateNegative(leaves){
+  return LEAVES.filter(r=>r!==RAND_RECUPERARI && ['e','f','g','h','j'].some(k=>lei((leaves[r]||{})[k]) < 0));
 }
 /** Formularul nu are inca date cumulate (col. 3/6/8 goale pe toate randurile)? */
 export const faraCumulat = leaves => LEAVES.every(r=>{ const L=leaves[r]||blank(); return Math.abs(L.h)<1e-9 && Math.abs(L.j)<1e-9 && Math.abs(L.e)<1e-9; });
